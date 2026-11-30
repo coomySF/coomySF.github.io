@@ -15,8 +15,8 @@ from datetime import datetime, timedelta, timezone
 
 TPE = timezone(timedelta(hours=8))
 SITE = "https://coomysf.github.io/wow-ah/"
-HOUSES = [("tw-110", "PvE 聯盟"), ("tw-113", "PvE 部落"), ("tw-116", "PvE 黑水灣"),
-          ("tw-111", "PvP 聯盟"), ("tw-114", "PvP 部落"), ("tw-117", "PvP 黑水灣")]
+HOUSES = [("tw-111", "PvE 聯盟"), ("tw-114", "PvE 部落"), ("tw-117", "PvE 黑水灣"),
+          ("tw-110", "PvP 聯盟"), ("tw-113", "PvP 部落"), ("tw-116", "PvP 黑水灣")]
 OF_ASK, OF_AVG7, OF_VOL7 = 0, 7, 15
 
 

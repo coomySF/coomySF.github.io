@@ -633,16 +633,16 @@ w.dataLayer=w.dataLayer||[];w.dataLayer.push({'gtm.start':new Date().getTime(),e
 
 <script>
 const DATA = new URLSearchParams(location.search).get("data") || "https://raw.githubusercontent.com/coomySF/coomySF.github.io/ah-data";
-// 拍賣場：兩組伺服器 × 聯盟／部落／黑水灣（A 組當 PvE、B 組當 PvP，待玩家回報確認）
+// 拍賣場：兩組伺服器 × 聯盟／部落／黑水灣。111／114／117 是 PvE、110／113／116 是 PvP（玩家回報：原本兩組標反了）
 const HOUSES = [
-  { k: "tw-110", realm: "PvE", fac: "聯盟", since: "2026/11/25" }, { k: "tw-113", realm: "PvE", fac: "部落", since: "2026/11/26" }, { k: "tw-116", realm: "PvE", fac: "黑水灣", since: "2026/11/26" },
-  { k: "tw-111", realm: "PvP", fac: "聯盟", since: "2026/11/26" }, { k: "tw-114", realm: "PvP", fac: "部落", since: "2026/11/26" }, { k: "tw-117", realm: "PvP", fac: "黑水灣", since: "2026/11/26" },
+  { k: "tw-111", realm: "PvE", fac: "聯盟", since: "2026/11/26" }, { k: "tw-114", realm: "PvE", fac: "部落", since: "2026/11/26" }, { k: "tw-117", realm: "PvE", fac: "黑水灣", since: "2026/11/26" },
+  { k: "tw-110", realm: "PvP", fac: "聯盟", since: "2026/11/25" }, { k: "tw-113", realm: "PvP", fac: "部落", since: "2026/11/26" }, { k: "tw-116", realm: "PvP", fac: "黑水灣", since: "2026/11/26" },
 ];
 const HOUSE = (() => {
   const q = new URLSearchParams(location.search).get("h");
   let saved = null;
   try { saved = localStorage.getItem("wowah.house"); } catch (e) {}
-  const pick = HOUSES.find((h) => h.k === q) ? q : HOUSES.find((h) => h.k === saved) ? saved : "tw-110";
+  const pick = HOUSES.find((h) => h.k === q) ? q : HOUSES.find((h) => h.k === saved) ? saved : "tw-111";
   try { localStorage.setItem("wowah.house", pick); } catch (e) {}
   return pick;
 })();

@@ -112,8 +112,8 @@ seo:
   var rows = document.getElementById("ahRows"), meta = document.getElementById("ahMeta");
   var link = document.getElementById("ahLink"), foot = document.getElementById("ahFoot"), bar = document.getElementById("ahHouses");
   // 跟 /wow-ah/ 共用同一個「我選的拍賣場」（同網域的 localStorage）
-  var HOUSES = [["tw-110", "PvE", "聯盟", "11/25"], ["tw-113", "PvE", "部落", "11/26"], ["tw-116", "PvE", "黑水灣", "11/26"], ["tw-111", "PvP", "聯盟", "11/26"], ["tw-114", "PvP", "部落", "11/26"], ["tw-117", "PvP", "黑水灣", "11/26"]];
-  var house = "tw-110";
+  var HOUSES = [["tw-111", "PvE", "聯盟", "11/26"], ["tw-114", "PvE", "部落", "11/26"], ["tw-117", "PvE", "黑水灣", "11/26"], ["tw-110", "PvP", "聯盟", "11/25"], ["tw-113", "PvP", "部落", "11/26"], ["tw-116", "PvP", "黑水灣", "11/26"]];
+  var house = "tw-111";
   try { var sv = localStorage.getItem("wowah.house"); if (HOUSES.some(function (h) { return h[0] === sv; })) house = sv; } catch (e) {}
   var base = link.getAttribute("href"), ver = Date.now();
   function hinfo() { return HOUSES.filter(function (h) { return h[0] === house; })[0]; }
