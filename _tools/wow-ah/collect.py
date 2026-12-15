@@ -48,8 +48,8 @@ MAX_GAP_H = 2.5
 SHARDS = 128
 META_PER_RUN = 1200
 META_RETRY_MS = 7 * DAY
-TIP_PER_RUN = 600          # 物品說明每輪最多補幾件（每件查永恆＋經典版兩次），不佔 META_PER_RUN
-TIP_BUDGET_S = 180
+TIP_PER_RUN = 2000         # 物品說明每輪最多補幾件（每件查永恆＋經典版兩次），不佔 META_PER_RUN
+TIP_BUDGET_S = 240
 TIP_REFRESH_MS = 7 * DAY   # 每件每 7 天重查一次，改版後一週內跟上
 TIP_NS = {"f": f"static-forever-{REGION}", "c": f"static-classic1x-{REGION}"}
 
@@ -717,7 +717,7 @@ def fetch_tips(token, ids, data_dir, now_ms):
         return item_id, e
 
     got = 0
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=16) as ex:
         for item_id, e in ex.map(one, todo):
             if e is None:
                 continue
