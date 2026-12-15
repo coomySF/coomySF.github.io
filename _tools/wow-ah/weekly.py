@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 TPE = timezone(timedelta(hours=8))
 SITE = "https://coomysf.github.io/wow-ah/"
+ZONE = "https://coomysf.github.io/wow/"
 HOUSES = [("tw-111", "PvE 聯盟"), ("tw-114", "PvE 部落"), ("tw-117", "PvE 黑水灣"),
           ("tw-110", "PvP 聯盟"), ("tw-113", "PvP 部落"), ("tw-116", "PvP 黑水灣")]
 OF_ASK, OF_AVG7, OF_VOL7 = 0, 7, 15
@@ -106,8 +107,9 @@ table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{padding:6px 8p
 th{{color:#8f8a7c;font-weight:500}}.up{{color:#f2625b}}.down{{color:#3fcf6b}}.lead{{margin:4px 0 10px}}
 .items{{padding-left:20px;margin:0}}.items li{{margin:4px 0}}.items span{{display:block;font-size:12px;color:#8f8a7c}}
 .go a{{display:inline-block;margin-top:12px;padding:8px 14px;border:1px solid #e2bd62;border-radius:8px;text-decoration:none}}
-.cta{{margin:40px 0 0;padding:16px;border:1px solid #3a3424;border-radius:12px;background:#11151c}}
+.crumb{{font-size:13px;text-decoration:none}}.cta{{margin:40px 0 0;padding:16px;border:1px solid #3a3424;border-radius:12px;background:#11151c}}
 </style></head><body><main>
+<a class="crumb" href="{ZONE}">← WoW 專區</a>
 <div class="k">◆ 台灣拍賣場行情・週報</div>
 <h1>{html.escape(title)}</h1>
 <p class="meta">資料截至 {asof:%m/%d %H:%M}（台北時間）・來源：暴雪官方台灣 API，每小時快照・紅＝漲、綠＝跌・{tpl_note}</p>
@@ -129,7 +131,7 @@ sitemap: true
 <title>魔獸世界：永恆 台服拍賣場週報｜所有週次</title>
 <meta name="description" content="魔獸世界：永恆台服拍賣場每週物價週報：PvE／PvP 聯盟、部落、黑水灣的類別指數、熱賣商品、可撿可出清單。">
 <style>:root{{color-scheme:dark}}body{{margin:0;background:#0b0d11;color:#ece6d6;font:16px/1.8 "Noto Sans TC",system-ui,sans-serif}}main{{max-width:760px;margin:0 auto;padding:28px 16px}}a{{color:#e2bd62}}h1{{font:900 26px/1.3 "Noto Serif TC",serif}}</style>
-</head><body><main><h1>台服拍賣場週報</h1><p>每週一更新上一週，平常每天更新「本週至今」。<a href="{SITE}">回到台灣拍賣場行情 →</a></p><ul>{lis}</ul></main></body></html>
+</head><body><main><a href="{ZONE}" style="font-size:13px;text-decoration:none">← WoW 專區</a><h1>台服拍賣場週報</h1><p>每週一更新上一週，平常每天更新「本週至今」。<a href="{SITE}">回到台灣拍賣場行情 →</a></p><ul>{lis}</ul></main></body></html>
 """
 
 

@@ -475,6 +475,16 @@ w.dataLayer=w.dataLayer||[];w.dataLayer.push({'gtm.start':new Date().getTime(),e
   .ihead img, .ihead .noimg { width: 48px; height: 48px; border-radius: 6px; background: var(--surface-2); box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 0 0 2px var(--gold-line), 0 6px 16px -6px rgba(0, 0, 0, .6); }
   .ihead h2 { margin: 0; font: 900 24px/1.25 var(--font-title); letter-spacing: .03em; }
   .ihead .cl { color: var(--muted); font-size: 12.5px; }
+  /* 物品說明：照遊戲內 tooltip，深底、品質色；兩種主題都一樣 */
+  .itip { --q-poor: #9d9d9d; --q-common: #ffffff; --q-uncommon: #1eff00; --q-rare: #0070dd; --q-epic: #a335ee; --q-legendary: #ff8000;
+    max-width: 440px; margin: -4px 0 16px; padding: 10px 13px; border-radius: 6px; background: #080b16; border: 1px solid #4b4f5e; box-shadow: 0 0 0 1px rgba(0, 0, 0, .7), 0 10px 26px -12px rgba(0, 0, 0, .7); color: #fff; font-size: 13.5px; line-height: 1.55; }
+  .itip .tnm { font-weight: 700; font-size: 14.5px; }
+  .itip .tl.t-g { color: #1eff00; } .itip .tl.t-y { color: #ffd100; } .itip .tl.t-b { color: #71d5ff; }
+  .itip .tl.t-x { color: #8a8d99; }
+  .itip .tdiff { margin-left: 8px; color: #9d9d9d; font-size: 12px; }
+  .itip .tnote { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid #2c3040; color: #d8b86a; font-size: 12.5px; }
+  .itip .tsub { margin-top: 8px; padding: 8px 10px; border: 1px solid #2c3040; border-radius: 5px; }
+  .itip.empty { color: #a7a9b3; font-size: 13px; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
   .tile { position: relative; background: linear-gradient(180deg, color-mix(in oklab, var(--surface) 70%, var(--surface-2)), var(--surface)); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; box-shadow: inset 0 1px 0 var(--sheen); }
   .tile .k { font-size: 11.5px; letter-spacing: .06em; color: var(--muted); }
@@ -522,7 +532,7 @@ w.dataLayer=w.dataLayer||[];w.dataLayer.push({'gtm.start':new Date().getTime(),e
 <body>
 <div class="wrap">
   <header class="top">
-    <a class="crumb" href="/">← Coomy</a>
+    <a class="crumb" href="/wow/">← WoW 專區</a>
     <h1>台灣拍賣場行情</h1>
     <p class="sub" id="subLine">魔獸世界：永恆・台服聯盟拍賣場物價・每小時更新</p>
     <div class="housebar" id="houseBar"></div>
@@ -975,6 +985,7 @@ async function showItem(id) {
   view.innerHTML = `<button class="back" id="back">← 回列表</button>
     <div class="ihead">${img}<div><h2 class="q-${esc(r.q)}">${esc(r.name)}</h2><div class="cl">${esc([r.cls, r.sub].filter(Boolean).join("・"))}${r.nc ? `<span class="tag" title="這種商品每口只有 1 個，暴雪 API 看不出是賣掉還是下架，成交量都是推算的">非堆疊・成交是估計 ⓘ</span>` : ""}<span id="fvChip">${itemForeverChip(id)}</span>
       <button class="star" id="istar" aria-pressed="${inWatch}" aria-label="加入觀察">★</button></div><div class="ginfo" id="gearInfo" hidden></div></div></div>
+    <div id="tipBox"></div>
     <div class="tiles">
       <div class="tile"><div class="k">現價（最低一口）</div><div class="v">${money(r.ask)}</div><div class="x">第二檔 ${money(r.ask2)}</div></div>
       <div class="tile"><div class="k">7 日均</div><div class="v">${money(r.avg7)}</div><div class="x">偏離 ${devCell(r)}</div></div>
@@ -1014,7 +1025,8 @@ async function showItem(id) {
   draw();
   bindAlertBox(id);
   craftCards(id, r);
-  if (!FOREVER) loadForever().then(() => { const el = $("#fvChip"); if (el) el.innerHTML = itemForeverChip(id); }).catch(() => {});
+  itemTip(id, r);
+  if (!FOREVER) loadForever().then(() => { const el = $("#fvChip"); if (el) el.innerHTML = itemForeverChip(id); itemTip(id, r); }).catch(() => {});
   bidCards(id, r);
   dropCards(id, r);
   $("#hmTabs").querySelectorAll("button").forEach((b) => b.onclick = () => { $("#hmTabs").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); heatMode = b.dataset.v; rec && heatmap(rec.hm); });
@@ -1417,6 +1429,61 @@ const ASUB = { 0: "", 1: "布甲", 2: "皮甲", 3: "鎖甲", 4: "鎧甲", 6: "�
 const SLOT = { 1: "頭部", 2: "頸部", 3: "肩部", 4: "襯衣", 5: "胸部", 6: "腰部", 7: "腿部", 8: "腳", 9: "手腕", 10: "手", 11: "手指", 12: "飾品", 13: "單手", 14: "副手", 15: "遠程", 16: "背部", 17: "雙手", 19: "外袍", 20: "胸部", 21: "主手", 22: "副手", 23: "副手", 25: "投擲", 26: "遠程", 28: "聖物" };
 const usable = (g, cls) => (g[1] === 2 ? WEAP[cls].includes(g[2]) || g[2] === 14 || g[2] === 20 : ARM[cls].includes(g[2]));
 function gearKind(g) { return g[1] === 2 ? WSUB[g[2]] || "武器" : [SLOT[g[3]], ASUB[g[2]]].filter(Boolean).join("・"); }
+// 物品說明：收集器存的永恆與經典版 1.15 兩份 tooltip（meta/tip/{shard}.json）。照永恆顯示，改過的那行旁註明經典版
+const TIPS = {};
+// 只差在寫法的不算改過：全半形括號與冒號、千分位、空白、煉／鍊
+const tipNorm = (t) => String(t).replace(/[（(]/g, "(").replace(/[）)]/g, ")").replace(/[：:]/g, ":").replace(/(\d),(?=\d{3})/g, "$1").replace(/\s+/g, "").replace(/煉/g, "鍊");
+function tipRows(f, c) {
+  const line = (l, note = "") => `<div class="tl t-${l[2] || "w"}">${esc(l[1])}${note}</div>`;
+  if (!c) return f.map((l) => line(l)).join("");
+  const cm = new Map(c.map((l) => [l[0], l])), fk = new Set(f.map((l) => l[0]));
+  // 屬性換了種類（例如耐力換成法術能量）：永恆多的與經典版拿掉的依序配對，寫在同一行
+  const ck = new Set(c.map((l) => l[0]));
+  const lost = c.filter((l) => l[0].startsWith("st:") && !fk.has(l[0]));
+  const swap = new Map(), paired = new Set();
+  for (const l of f) if (l[0].startsWith("st:") && !ck.has(l[0]) && lost.length) { const o = lost.shift(); swap.set(l[0], o); paired.add(o[0]); }
+  // 經典版有、永恆拿掉的：放在經典版裡它前一行的後面
+  const after = new Map();
+  let prev = "";
+  for (const l of c) {
+    if (fk.has(l[0]) || paired.has(l[0])) { prev = fk.has(l[0]) ? l[0] : prev; continue; }
+    if (!after.has(prev)) after.set(prev, []);
+    after.get(prev).push(l);
+  }
+  const gone = (k) => (after.get(k) || []).map((l) => `<div class="tl t-x"><s>經典版有：${esc(l[1])}</s></div>`).join("");
+  return gone("") + f.map((l) => {
+    const o = cm.get(l[0]) || swap.get(l[0]);
+    // 配方「教你學會…」兩版放的位置和措辭不同，教的東西以下面做出來的物品比對
+    const note = l[0] === "teach" ? "" : !o ? '<span class="tdiff">經典版沒有</span>' : tipNorm(o[1]) !== tipNorm(l[1]) ? `<span class="tdiff">經典版：${esc(o[1])}</span>` : "";
+    return line(l, note) + gone(l[0]);
+  }).join("");
+}
+function tipCard(id, r, e) {
+  if (!e) return '<div class="itip empty">物品說明還沒抓到，之後的更新會補上。</div>';
+  if (!e.f) return '<div class="itip empty">暴雪沒有這件物品的說明。</div>';
+  const chg = FOREVER && FOREVER.changed[id];
+  const notes = [];
+  if (chg) notes.push(`跟經典版比：${esc(chgTxt(chg, false))}`);
+  let cmp = null;
+  if (!("c" in e)) notes.push("還沒跟經典版比對，之後的更新會補上。");
+  else if (!e.c) notes.push(chg ? "暴雪沒有這件的經典版說明，無法逐行比對。" : "永恆新增，經典版沒有這件。");
+  else cmp = e.c;
+  const sub = e.f.r ? `<div class="tsub"><div class="tnm q-${esc(e.f.r.q || "COMMON")}">${esc(e.f.r.n || "")}</div>${tipRows(e.f.r.l, cmp ? (cmp.r ? cmp.r.l : []) : null)}</div>` : "";
+  return `<div class="itip" aria-label="物品說明">${notes.map((t) => `<div class="tnote">${t}</div>`).join("")}<div class="tnm q-${esc(r.q)}">${esc(r.name)}</div>${tipRows(e.f.l, cmp ? cmp.l : null)}${sub}</div>`;
+}
+async function itemTip(id, r) {
+  const box = $("#tipBox");
+  if (!box) return;
+  const k = id % SHARDS;
+  if (!TIPS[k]) box.innerHTML = '<div class="skel" style="max-width:440px;margin:-4px 0 16px"><i style="height:96px"></i></div>';
+  try {
+    if (!TIPS[k]) TIPS[k] = await getJSON(`meta/tip/${k}.json`).catch((e) => { if (/ 404$/.test(e.message)) return {}; throw e; });
+  } catch (e) {
+    if ($("#tipBox") === box) box.innerHTML = '<div class="itip empty">物品說明暫時讀不到。</div>';
+    return;
+  }
+  if ($("#tipBox") === box) box.innerHTML = tipCard(id, r, TIPS[k][id]);
+}
 function gearInfo(id) {
   const el = $("#gearInfo"), g = DROPS?.gear?.[id];
   if (!el || !g) return;

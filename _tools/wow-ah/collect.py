@@ -7,6 +7,7 @@
 輸出（--data 指向 ah-data 分支的工作目錄）：
   status.json                  每個拍賣場最後一次快照的摘要
   meta/items.json              商品名稱、品質、分類、圖示
+  meta/tip/{shard}.json        物品說明（遊戲內 tooltip）：永恆一份、經典版 1.15 一份，商品頁拿來逐行比對
   meta/creatures.json          怪物中文名（「去哪裡打」用，名單來自 build_drops.py 的 drop-creatures.json）
   {house}/overview.json        總覽：每個商品的現價、7 日均價、24 小時量
   {house}/h/{shard}.json       每小時明細（最近 7 天）＋星期×小時熱圖累積
@@ -47,6 +48,10 @@ MAX_GAP_H = 2.5
 SHARDS = 128
 META_PER_RUN = 1200
 META_RETRY_MS = 7 * DAY
+TIP_PER_RUN = 600          # 物品說明每輪最多補幾件（每件查永恆＋經典版兩次），不佔 META_PER_RUN
+TIP_BUDGET_S = 180
+TIP_REFRESH_MS = 7 * DAY   # 每件每 7 天重查一次，改版後一週內跟上
+TIP_NS = {"f": f"static-forever-{REGION}", "c": f"static-classic1x-{REGION}"}
 
 # 每小時明細欄位
 HF = ["ask", "listed", "depth5", "sold", "value", "sure", "added", "cancelled", "expired"]
@@ -618,6 +623,114 @@ def fetch_meta(token, ids, meta, misses, now_ms):
     return got
 
 
+def tip_lines(p):
+    """暴雪物品資料的 preview_item → 說明卡的行：[比對用的 key, 文字, 顏色]。
+    顏色：w 白、g 綠（裝備加成與效果）、y 黃（說明文字）、b 藍（製造材料）。文字照暴雪給的中文，不改寫。"""
+    out = []
+    add = lambda k, t, c="w": t and out.append([k, t, c])
+    add("bind", (p.get("binding") or {}).get("name"))
+    add("uniq", p.get("unique_equipped"))
+    inv = p.get("inventory_type") or {}
+    sub = None if p.get("is_subclass_hidden") else (p.get("item_subclass") or {}).get("name")
+    slot = [x for x in (None if inv.get("type") == "NON_EQUIP" else inv.get("name"), sub) if x]
+    add("slot", "・".join(slot))
+    w = p.get("weapon") or {}
+    add("dmg", (w.get("damage") or {}).get("display_string"))
+    add("spd", (w.get("attack_speed") or {}).get("display_string"))
+    for i, a in enumerate(w.get("additional_damage") or []):
+        add(f"add{i}", a.get("display_string"))
+    add("dps", (w.get("dps") or {}).get("display_string"))
+    add("arm", ((p.get("armor") or {}).get("display") or {}).get("display_string"))
+    for st in p.get("stats") or []:
+        d = st.get("display") or {}
+        col = d.get("color") or {}
+        green = col.get("g") == 255 and col.get("r") == 0
+        add("st:" + ((st.get("type") or {}).get("type") or "?"), d.get("display_string"), "g" if green else "w")
+    teach = p.get("description") if p.get("recipe") else None
+    for i, sp in enumerate(p.get("spells") or []):
+        t = sp.get("description") or ""
+        if p.get("recipe") and "教你" in t and not teach:   # 經典版把「教你學會…」放在使用效果，永恆放在說明文字
+            teach = t
+            continue
+        add(f"sp{i}", t, "g")
+    add("teach", teach, "g")
+    for k, r in (p.get("requirements") or {}).items():
+        add("rq:" + k, (r or {}).get("display_string"))
+    add("dur", (p.get("durability") or {}).get("display_string"))
+    add("reag", p.get("crafting_reagent"), "b")
+    if not p.get("recipe"):
+        add("desc", p.get("description"), "y")
+    rc = p.get("recipe") or {}
+    add("rcp", rc.get("reagents_display_string") and "材料：" + rc["reagents_display_string"])
+    return out
+
+
+def fetch_tips(token, ids, data_dir, now_ms):
+    """物品說明：永恆與經典版 1.15 各查一份。永恆查不到記 f=0（不拿經典版頂替）；
+    經典版查不到記 c=0（永恆新增），查詢失敗就不寫 c，這件算還沒補完、下一輪再查。"""
+    shards = {}
+
+    def shard(i):
+        k = i % SHARDS
+        if k not in shards:
+            shards[k] = read_json(os.path.join(data_dir, "meta", "tip", f"{k}.json"), {})
+        return shards[k]
+
+    todo, stale = [], []
+    for i in ids:
+        e = shard(i).get(str(i))
+        if e is None or (e.get("f") and "c" not in e):
+            todo.append(i)
+        elif now_ms - e.get("t", 0) > TIP_REFRESH_MS:
+            stale.append(i)
+    todo = (todo + stale)[:TIP_PER_RUN]
+    if not todo:
+        return 0
+    deadline = time.time() + TIP_BUDGET_S
+
+    def get(item_id, ns):
+        st, it, _ = api(token, f"/data/wow/item/{item_id}", ns, quick=True)
+        if st == 404:
+            return 0
+        if st != 200:
+            raise RuntimeError(st)
+        p = it.get("preview_item") or {}
+        rec = {"l": tip_lines(p)}
+        ri = (p.get("recipe") or {}).get("item")
+        if ri:
+            rec["r"] = {"n": ri.get("name"), "q": (ri.get("quality") or {}).get("type"), "l": tip_lines(ri)}
+        return rec
+
+    def one(item_id):
+        if time.time() > deadline:
+            return item_id, None
+        try:
+            f = get(item_id, TIP_NS["f"])
+        except Exception:
+            return item_id, None                    # 這輪查不到就保留舊的
+        e = {"f": f, "t": now_ms}
+        if f:
+            try:
+                e["c"] = get(item_id, TIP_NS["c"])
+            except Exception:
+                pass                                # 經典版沒查完：先存永恆，下一輪補
+        return item_id, e
+
+    got = 0
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for item_id, e in ex.map(one, todo):
+            if e is None:
+                continue
+            old = shard(item_id).get(str(item_id))
+            if old and old.get("f") and not e["f"]:
+                continue                            # 曾經查得到、這次 404：不蓋掉
+            shard(item_id)[str(item_id)] = e
+            got += 1
+    for k, obj in shards.items():
+        write_json(os.path.join(data_dir, "meta", "tip", f"{k}.json"), obj)
+    return got
+
+
 CRE_PER_RUN = 400
 CRE_BUDGET_S = 240
 
@@ -1033,6 +1146,13 @@ def main():
     got = fetch_meta(token, sorted(seen) + [i for i in extra if i not in seen], meta, misses, now_ms)
     if got:
         print(f"meta: +{got} items ({len(meta)} total, {len(misses)} missing)")
+    try:   # 物品說明是附加功能，失敗不擋行情
+        got_t = fetch_tips(token, sorted(seen) + [i for i in extra if i not in seen], args.data, now_ms)
+    except Exception as e:
+        print(f"::warning::tips: {e}")
+        got_t = 0
+    if got_t:
+        print(f"tips: +{got_t}")
     cre_path = os.path.join(args.data, "meta", "creatures.json")
     cre = read_json(cre_path, {})
     cids = read_json(os.path.join(os.path.dirname(__file__), "drop-creatures.json"), [])
@@ -1044,14 +1164,14 @@ def main():
     if got_c:
         print(f"creatures: +{got_c} ({len(cre)} total)")
         write_json(cre_path, cre)
-    if changed or got or got_c:
+    if changed or got or got_c or got_t:
         write_json(meta_path, meta)
         write_json(os.path.join(args.data, "state", "meta-misses.json"), misses)
         status["meta"] = len(meta)
         status["updated"] = now_ms
         write_json(os.path.join(args.data, "status.json"), status)
     # 給 workflow 判斷要不要 commit
-    print(f"::notice::changed={changed} meta+={got} creatures+={got_c}")
+    print(f"::notice::changed={changed} meta+={got} creatures+={got_c} tips+={got_t}")
 
 
 if __name__ == "__main__":
