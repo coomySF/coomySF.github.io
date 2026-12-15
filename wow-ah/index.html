@@ -619,7 +619,7 @@ w.dataLayer=w.dataLayer||[];w.dataLayer.push({'gtm.start':new Date().getTime(),e
     <h3>打什麼裝備最賺</h3>
     <p>切到「<a href="#/farm">打寶賺錢</a>」：台服拍賣場上賣得又貴又多的裝備、配方，哪隻怪掉、在哪個副本或地區、掉率多少都列出來；也算好每個副本清一趟平均能撿多少錢。商品頁也會寫「去哪裡打」。</p>
     <h3>練哪個專業划算</h3>
-    <p>切到「<a href="#/prof">練專業划算嗎</a>」：用台服拍賣場現在的材料價，算裁縫、鍛造、鍊金術、附魔、工程學、製皮、烹飪、急救從 1 練到 300 要花多少、每一級做什麼、要買哪些材料；練完以後哪些配方每天最賺。草藥學、採礦、剝皮則看原料在台服一天賣掉多少錢。</p>
+    <p>切到「<a href="#/prof">練專業划算嗎</a>」：用台服拍賣場現在的材料價，算裁縫、鍛造、鍊金術、附魔、工程學、製皮、烹飪、急救從 1 練到 300 要花多少、每一級做什麼、要買哪些材料；練完以後哪些配方每天最賺。草藥學、採礦、剝皮、釣魚則看原料在台服一天賣掉多少錢，礦要不要熔成錠、魚要不要做成料理。</p>
     <h3>常見問題</h3>
     <dl>
       <dt>為什麼國外網站查不到台灣拍賣場？</dt>
@@ -1289,7 +1289,7 @@ let DROPS = null, CRE = {};
 async function loadDrops() {
   if (DROPS) return DROPS;
   const [d, c] = await Promise.all([
-    fetch(new URL("drops.json?v=20261127", location.href))   /* drops.json 重建時改這個版本 */.then((r) => { if (!r.ok) throw new Error("drops.json " + r.status); return r.json(); }),
+    fetch(new URL("drops.json?v=20261215", location.href))   /* drops.json 重建時改這個版本 */.then((r) => { if (!r.ok) throw new Error("drops.json " + r.status); return r.json(); }),
     getJSON("meta/creatures.json").catch(() => ({})),
   ]);
   CRE = { ...(d.crn || {}), ...c }; DROPS = d;   // crn：永恆新增副本的首領（沒有怪物 id，暴雪 API 查不到）
@@ -1351,7 +1351,7 @@ function needChip(skill, need) {
   const cls = mine == null ? "c-gy" : mine >= need ? "c-gr" : "c-no";
   return ` <span class="chip ${cls}" title="${mine == null ? "在上方「我的專業」填等級會幫你標夠不夠" : mine >= need ? "你的等級夠" : `你 ${mine}，還差 ${need - mine}`}">需要${name} ${need}${mine != null ? (mine >= need ? " ✓" : "") : ""}</span>`;
 }
-const REC_PROF_NAME = { 186: "採礦", 182: "草藥學", 393: "剝皮" };
+const REC_PROF_NAME = { 186: "採礦", 182: "草藥學", 393: "剝皮", 356: "釣魚" };
 // 可疑：史詩裝備在野外被一般怪高機率掉
 const suspicious = (id, m, pm) => (META[id]?.[1] === "EPIC" && pm >= 100 && !String(DROPS.mobs[m][4]).startsWith("m"));
 const SUS = '<span class="chip c-ye" title="掉率高得不尋常，可能是 60 版後期事件的資料，永恆不一定有">資料待確認</span>';
@@ -1703,7 +1703,7 @@ function drawUses() {
 
 /* ---------------- 我的專業 ---------------- */
 // 存在這台裝置：哪些專業、目前幾級。配方會依此標顏色、練等路線從這裡起算
-const PROF_LIST = [[186, "採礦"], [182, "草藥學"], [393, "剝皮"], [164, "鍛造"], [165, "製皮"], [171, "鍊金術"], [197, "裁縫"], [202, "工程學"], [333, "附魔"], [185, "烹飪"], [129, "急救"]];
+const PROF_LIST = [[186, "採礦"], [182, "草藥學"], [393, "剝皮"], [356, "釣魚"], [164, "鍛造"], [165, "製皮"], [171, "鍊金術"], [197, "裁縫"], [202, "工程學"], [333, "附魔"], [185, "烹飪"], [129, "急救"]];
 let ME = {};
 try { ME = JSON.parse(localStorage.getItem("wowah.me") || "{}"); } catch (e) {}
 const saveMe = () => { try { localStorage.setItem("wowah.me", JSON.stringify(ME)); } catch (e) {} };
@@ -1717,7 +1717,7 @@ function renderMe() {
       <li><b>每個配方標出對你是什麼顏色</b>：橘＝做了必升、黃／綠＝升級機率幾 %、灰＝不升了、還不能學＝等級不夠。</li>
       <li><b>商品頁會多一行「用你會的專業做什麼最划算」</b>；採礦、草藥學只推薦你現在採得到的。</li></ul>
       在專業名稱旁邊填你現在的技能點數（1–300），沒學的留空。</div>
-      ${[["採集專業", PROF_LIST.slice(0, 3)], ["製造專業", PROF_LIST.slice(3)]].map(([h, list]) => `<div class="me-grp"><div class="me-h">${h}</div><div class="me-items">${list.map(([k, n]) => `<label class="me-item${ME[k] != null ? " on" : ""}"><span>${n}</span><input type="number" min="1" max="300" inputmode="numeric" data-k="${k}" value="${ME[k] ?? ""}" placeholder="—" aria-label="${n}技能點數"></label>`).join("")}</div></div>`).join("")}
+      ${[["採集專業", PROF_LIST.slice(0, 4)], ["製造專業", PROF_LIST.slice(4)]].map(([h, list]) => `<div class="me-grp"><div class="me-h">${h}</div><div class="me-items">${list.map(([k, n]) => `<label class="me-item${ME[k] != null ? " on" : ""}"><span>${n}</span><input type="number" min="1" max="300" inputmode="numeric" data-k="${k}" value="${ME[k] ?? ""}" placeholder="—" aria-label="${n}技能點數"></label>`).join("")}</div></div>`).join("")}
       <button class="me-done" id="meDone">完成</button></div>` : ""}`;
   $("#meBtn").onclick = () => { meOpen = !meOpen; renderMe(); };
   if (meOpen) {
@@ -2722,7 +2722,7 @@ const savePS = () => { try { localStorage.setItem("wowah.prof", JSON.stringify(p
 
 async function loadRec() {
   if (REC) return REC;
-  const r = await fetch(new URL("recipes.json", location.href));
+  const r = await fetch(new URL("recipes.json?v=20261215", location.href))   /* recipes.json 重建時改這個版本 */;
   if (!r.ok) throw new Error("recipes.json " + r.status);
   REC = await r.json();
   REC.byProf = {}; REC.byOut = {}; REC.byMat = new Map(); REC.made = new Map();
@@ -2760,11 +2760,16 @@ const recipeFee = (rc) => (typeof rc[6] === "string" ? rc[7] : buyPrice(rc[6]) |
 const chance = (rc, s) => (s < rc[4] ? 1 : rc[5] > rc[4] ? (rc[5] - s) / (rc[5] - rc[4]) : 0);
 
 // 我會的採集專業採得到的原料（勾「自己採的不算錢」時成本當 0）
-const GATHER_PROFS = [186, 182, 393];
+const GATHER_PROFS = [186, 182, 393, 356];
 const myGatherProfs = () => GATHER_PROFS.filter((k) => ME[k] != null);
+// 只有依「我的專業」目前技能點採得到的才算自己採；不知道要幾點的不算，剝皮一律算（要掉落資料，showProf 會先載入）
 function ownSet() {
   const set = new Set();
-  if (pstate.own) for (const k of myGatherProfs()) for (const id of REC.gather[k] || []) set.add(id);
+  if (pstate.own) for (const k of myGatherProfs()) for (const id of REC.gather[k] || []) {
+    if (k === 393) { set.add(id); continue; }
+    const need = DROPS ? gatherNeed(id, k) : null;
+    if (need != null && need <= ME[k]) set.add(id);
+  }
   return set;
 }
 // 材料成本：買比較便宜就買，自己做（同專業、技能夠）比較便宜就做，最多往下拆三層
@@ -2864,7 +2869,7 @@ function profitTable(skill, at) {
 }
 
 function gatherTable(skill) {
-  return (REC.gather[skill] || []).map((id) => ROWBY.get(id)).filter(Boolean).sort((a, b) => (b.value24 || 0) - (a.value24 || 0) || (b.listed || 0) - (a.listed || 0));
+  return (REC.gather[skill] || []).filter((id) => skill !== 356 || !DROPS || DROPS.items[id]?.f).map((id) => ROWBY.get(id)).filter(Boolean).sort((a, b) => (b.value24 || 0) - (a.value24 || 0) || (b.listed || 0) - (a.listed || 0));
 }
 
 function recItem(id, sz = 22) {
@@ -2893,41 +2898,81 @@ function smeltInfo(id) {
   const per = (bar * AH_CUT * rc[9] - other) / own;
   return { rc, per, bar, tip: `${REC.items[rc[8]]?.[0] || "錠"}現價 ${money(bar, true)} × 0.95${rc[9] > 1 ? ` × ${rc[9]}` : ""}${other ? ` − 其他材料 ${money(other, true)}` : ""}${own > 1 ? ` ÷ ${own}` : ""} = 每個礦值 ${money(per, true)}` };
 }
+// 魚做成料理：每條魚值＝（料理現價 × 0.95 × 一次做幾個 − 其他材料）÷ 要幾條；取最賺的那道。填了烹飪就只看學得到的
+function cookInfo(id) {
+  let best = null;
+  for (const rc of REC.byMat.get(id) || []) {
+    if (rc[1] !== 185 || !rc[8] || (ME[185] != null && rc[3] > ME[185])) continue;
+    const dish = ROWBY.get(rc[8])?.ask;
+    if (dish == null) continue;
+    const own = rc[10].find(([m]) => m === id)[1], C = coster(185, 300);
+    let other = 0, ok = true;
+    for (const [m, n] of rc[10]) if (m !== id) { const u = C.unit(m, 0); if (!u) { ok = false; break; } other += u.c * n; }
+    if (!ok) continue;
+    const per = (dish * AH_CUT * rc[9] - other) / own;
+    if (!best || per > best.per) best = { rc, per, dish, tip: `${REC.items[rc[8]]?.[0] || "料理"}（烹飪 ${rc[3] || "?"} 點學）現價 ${money(dish, true)} × 0.95${rc[9] > 1 ? ` × ${rc[9]}` : ""}${other ? ` − 其他材料 ${money(other, true)}` : ""}${own > 1 ? ` ÷ ${own}` : ""} = 每條魚值 ${money(per, true)}` };
+  }
+  return best;
+}
 // 採集點要幾級：掉落資料的採集點技能（主要產物那個點），查不到再用 60 版表、熔煉學習等級
-function gatherNeed(id) {
+// 釣魚要幾點：這種魚機率最高的幾個區域裡，最低的區域釣魚等級（60 版；技能 ≥ 它釣得到但常脫鉤，高 95 點不脫鉤）
+function fishNeed(id) {
+  const lv = (DROPS?.items[id]?.f || []).map(([k]) => DROPS.places[k]?.[2]).filter((x) => x != null);
+  return lv.length ? Math.max(1, Math.min(...lv)) : null;
+}
+function gatherNeed(id, skill) {
+  if (skill === 356) return fishNeed(id);
   const g = DROPS?.items[id]?.g?.filter((x) => x[1] >= 500 && x[4] != null);
   if (g?.length) return Math.min(...g.map((x) => x[4]));
   return GATHER_SKILL[id] ?? (REC.made.get(id) || []).find((x) => x[1] === 186)?.[3] ?? null;
 }
 function gatherZones(id, skill) {
   const it = DROPS?.items[id];
+  // 機率一樣時先列等級低的，跟「需要技能」對得上
+  if (skill === 356) {
+    const lv = (k) => Math.max(1, DROPS.places[k]?.[2] ?? 1);
+    const f = [...(it?.f || [])].sort((x, y) => y[1] - x[1] || lv(x[0]) - lv(y[0])), top = f.slice(0, 2);
+    const txt = top.map(([k]) => `${placeTxt(k, true)}<span class="mut">（${lv(k)} 點）</span>`).join("、");
+    // 「需要技能」那個區域不在最常的兩個裡：補一句低等級哪裡也釣得到（例：石鱗鰻最常在 330 點的區域，205 點在塔納利斯也釣得到）
+    const low = f.filter(([k]) => lv(k) < Math.min(...top.map(([k]) => lv(k)))).sort((x, y) => lv(x[0]) - lv(y[0]) || y[1] - x[1])[0];
+    return txt + (low ? `<span class="mut">；${lv(low[0])} 點在${placeTxt(low[0], true)}也釣得到</span>` : "");
+  }
   const pl = skill === 393 ? it?.kw?.[3] : it?.g?.[0]?.[3];
   return pl?.length ? zonesTxt(pl.slice(0, 2)) : "";
 }
 function gatherCard(skill, rows) {
-  const mine = ME[skill], pn = REC.profs[skill][0];
+  const mine = ME[skill], pn = REC.profs[skill][0], fish = skill === 356;
   const isOre = (r) => skill === 186 && !!smeltInfo(r.id);
   const main = skill === 186 ? rows.filter(isOre) : rows, rest = skill === 186 ? rows.filter((r) => !isOre(r)) : [];
-  const ok = (r) => { const k = skill === 393 ? null : gatherNeed(r.id); return skill === 393 || (k != null && (mine == null || k <= mine)); };
+  // 換成別的東西賣：礦熔成錠、魚做成料理
+  const conv = (r) => (skill === 186 ? smeltInfo(r.id) : fish ? cookInfo(r.id) : null);
+  const convName = (sm) => esc(REC.items[sm.rc[8]]?.[0] || (fish ? "料理" : "錠"));
+  const can = fish ? "釣得到" : "採得到";
+  const ok = (r) => { const k = skill === 393 ? null : gatherNeed(r.id, skill); return skill === 393 || (k != null && (mine == null || k <= mine)); };
   const shown = mine != null && gatherMineOnly ? main.filter(ok) : main, hiddenN = main.length - shown.length;
-  // 推薦：我採得到、24h 有成交的裡面，每個能換最多錢（直接賣或熔了賣取高）× 成交量最大的
-  const unitVal = (r) => { const sm = skill === 186 ? smeltInfo(r.id) : null, sell = r.ask != null ? r.ask * AH_CUT : 0; return Math.max(sell, sm?.per || 0); };
+  // 推薦：我採得到、24h 有成交的裡面，24h 成交額最大的
   const best = main.filter((r) => ok(r) && (r.vol24 || 0) > 0).sort((a, b) => (b.value24 || 0) - (a.value24 || 0))[0];
   let rec = "";
   if (best) {
-    const sm = skill === 186 ? smeltInfo(best.id) : null, sell = best.ask != null ? best.ask * AH_CUT : null, z = gatherZones(best.id, skill);
-    rec = `${mine != null ? `以你 ${pn} ${mine}，` : ""}${skill === 393 ? "剝" : skill === 186 ? "去挖" : "去採"} <b>${recItem(best.id, 18)}</b>${z ? `（最常在 ${z}）` : ""}：一天成交 ${money(best.value24, true)}，直接賣每個約 ${money(sell, true)}`
-      + (sm ? `；熔成${esc(REC.items[sm.rc[8]]?.[0] || "錠")}每個礦值 ${money(sm.per, true)} → <b>${sm.per > sell ? `建議熔了賣（多賺 ${pct(sm.per / sell - 1).replace("+", "")}）` : "建議直接賣"}</b>` : "") + "。";
+    const sm = conv(best), sell = best.ask != null ? best.ask * AH_CUT : null, z = gatherZones(best.id, skill);
+    rec = `${mine != null ? `以你 ${pn} ${mine}，` : ""}${skill === 393 ? "剝" : skill === 186 ? "去挖" : fish ? "去釣" : "去採"} <b>${recItem(best.id, 18)}</b>${z ? `（最常在 ${z}）` : ""}：一天成交 ${money(best.value24, true)}，直接賣每${fish ? "條" : "個"}約 ${money(sell, true)}`
+      + (sm ? `；${fish ? "做成" : "熔成"}${convName(sm)}${fish ? `（烹飪 ${sm.rc[3] || "?"} 點）每條魚` : "每個礦"}值 ${money(sm.per, true)} → <b>${sm.per > sell ? `建議${fish ? "做成料理" : "熔了"}賣（多賺 ${pct(sm.per / sell - 1).replace("+", "")}）` : "建議直接賣"}</b>` : "") + "。";
   }
-  const tr = (r, dim) => { const k = skill === 393 ? null : gatherNeed(r.id), sm = skill === 186 ? smeltInfo(r.id) : null, sell = r.ask != null ? r.ask * AH_CUT : null;
-    return `<tr class="${dim || (mine != null && k != null && k > mine) ? "dim" : ""}"><td>${recItem(r.id)}</td>${skill === 393 ? "" : `<td class="num">${k ?? "—"}</td>`}<td>${money(r.ask)}</td>
-      ${skill === 186 ? `<td>${sm ? `<span title="${esc(sm.tip)}">${money(sm.per, true)} ⓘ</span> ${sell != null ? (sm.per > sell ? `<span class="chip c-up">熔了 ${pct(sm.per / sell - 1)}</span>` : '<span class="chip c-gy">直接賣</span>') : ""}` : '<span class="mut">—</span>'}</td>` : ""}
+  const needCell = (k) => {
+    if (k == null) return "—";
+    if (!fish) return k;
+    const t = `${k} 點釣得到但常脫鉤，${k + 95} 點以上不脫鉤（60 版規則）${k > 300 ? "；超過 300，要靠魚餌加技能" : ""}`;
+    return `<span title="${t}">${k} ⓘ</span>`;
+  };
+  const tr = (r, dim) => { const k = skill === 393 ? null : gatherNeed(r.id, skill), sm = conv(r), sell = r.ask != null ? r.ask * AH_CUT : null;
+    return `<tr class="${dim || (mine != null && k != null && k > mine) ? "dim" : ""}"><td>${recItem(r.id)}</td>${skill === 393 ? "" : `<td class="num">${needCell(k)}</td>`}<td>${money(r.ask)}</td>
+      ${skill === 186 || fish ? `<td>${sm ? `<span title="${esc(sm.tip)}">${money(sm.per, true)} ⓘ</span> ${sell != null ? (sm.per > sell ? `<span class="chip c-up">${fish ? "料理" : "熔了"} ${pct(sm.per / sell - 1)}</span>` : '<span class="chip c-gy">直接賣</span>') : ""}${fish ? `<div class="mut sm">${convName(sm)}</div>` : ""}` : '<span class="mut">—</span>'}</td>` : ""}
       <td>${money(r.value24)}</td><td class="lt sm">${gatherZones(r.id, skill) || '<span class="mut">—</span>'}</td><td class="num">${fmtN(r.listed)}</td></tr>`; };
-  const head = `<thead><tr><th>${skill === 186 ? "礦石" : "原料"}</th>${skill === 393 ? "" : "<th>需要技能</th>"}<th>現價</th>${skill === 186 ? "<th>熔成錠（每個礦值）</th>" : ""}<th>24h 成交額</th><th class="lt">最常在</th><th>掛單量</th></tr></thead>`;
-  return `<div class="card"><h3>${skill === 186 ? "該挖哪種礦" : "原料行情"}</h3>
+  const head = `<thead><tr><th>${skill === 186 ? "礦石" : fish ? "魚" : "原料"}</th>${skill === 393 ? "" : "<th>需要技能</th>"}<th>現價</th>${skill === 186 ? "<th>熔成錠（每個礦值）</th>" : fish ? "<th>做成料理（每條魚值）</th>" : ""}<th>24h 成交額</th><th class="lt">最常在</th><th>掛單量</th></tr></thead>`;
+  return `<div class="card"><h3>${skill === 186 ? "該挖哪種礦" : fish ? "該釣哪種魚" : "原料行情"}</h3>
     ${rec ? `<p class="headline">${rec}</p>` : ""}
-    <p class="desc">照 24 小時成交額排序（市場越大越好賣）。價格都是現價（最低一口）${skill === 186 ? "；「熔成錠」＝礦熔了以後用錠的現價賣，每個礦等於賣多少，滑到數字上看算式" : ""}。</p>
-    ${mine != null ? `<p class="mine-hint"><label class="sm"><input type="checkbox" id="gMine" ${gatherMineOnly ? "checked" : ""}> 只看我採得到的（${pn} ${mine}）</label>${hiddenN && gatherMineOnly ? `<span class="mut sm">・另有 ${hiddenN} 種還採不到或不知道要幾級</span>` : ""}</p>` : `<p class="mine-hint mut">在上方「我的專業」填${esc(pn)}等級，會幫你篩出採得到的、推薦先採哪個。</p>`}
+    <p class="desc">照 24 小時成交額排序（市場越大越好賣）。價格都是現價（最低一口）${skill === 186 ? "；「熔成錠」＝礦熔了以後用錠的現價賣，每個礦等於賣多少，滑到數字上看算式" : ""}${fish ? `；「做成料理」＝魚做成最賺的那道料理、用料理的現價賣，每條魚等於賣多少，滑到數字上看算式${ME[185] != null ? `（只看你烹飪 ${ME[185]} 學得到的）` : ""}。釣得到什麼、區域要幾點都是 60 版資料，永恆改過或新增的地方會不準` : ""}。</p>
+    ${mine != null ? `<p class="mine-hint"><label class="sm"><input type="checkbox" id="gMine" ${gatherMineOnly ? "checked" : ""}> 只看我${can}的（${pn} ${mine}）</label>${hiddenN && gatherMineOnly ? `<span class="mut sm">・另有 ${hiddenN} 種還${fish ? "釣" : "採"}不到或不知道要幾級</span>` : ""}</p>` : `<p class="mine-hint mut">在上方「我的專業」填${esc(pn)}等級，會幫你篩出${can}的、推薦先${fish ? "釣" : "採"}哪個。</p>`}
     <div class="tscroll"><table class="ptab">${head}<tbody>${shown.map((r) => tr(r)).join("") || `<tr><td colspan="7" class="mut">沒有符合的原料。</td></tr>`}</tbody></table></div>
     ${rest.length ? `<details class="more-d"><summary>其他採礦相關：錠、石頭、煤（${rest.length}）</summary><div class="tscroll"><table class="ptab">${head.replace("礦石", "原料")}<tbody>${rest.map((r) => tr(r)).join("")}</tbody></table></div></details>` : ""}
   </div>`;
@@ -2950,7 +2995,7 @@ function bindProfControls(rerender, skill) {
   const set = (sel, k, num) => { const el = $(sel); el.value = String(pstate[k]); el.onchange = () => { pstate[k] = num ? +el.value : el.value; if (pstate.from >= pstate.to) pstate.from = 1; savePS(); rerender(); }; };
   set("#pTo", "to", 1); set("#pBasis", "basis"); set("#pOut", "out");
   const own = $("#pOwn");
-  if (own) own.onchange = () => { pstate.own = own.checked; savePS(); rerender(); };
+  if (own) own.onchange = async () => { pstate.own = own.checked; savePS(); if (own.checked) await loadDrops().catch(() => null); rerender(); };   // 採得到的範圍要掉落資料
   const f = $("#pFrom");
   f.value = String(skill ? fromFor(skill) : pstate.from);
   f.onchange = () => {
@@ -2969,7 +3014,7 @@ async function showProf(skill) {
   window.scrollTo(0, 0);
   try { await loadRec(); } catch (e) { view.innerHTML = "<p>配方資料讀取失敗。</p>"; return; }
   if (skill && !REC.profs[skill]) skill = null;
-  if (skill && REC.profs[skill][1] === "gather") await loadDrops().catch(() => null);   // 採集頁要地區、技能
+  if (skill && (REC.profs[skill][1] === "gather" || myGatherProfs().length)) await loadDrops().catch(() => null);   // 採集頁要地區、技能；「原料我自己採」要知道採得到的範圍
   track("ah_prof", { skill: skill || "all" });
   const render = () => (skill ? profDetail(view, skill) : profOverview(view));
   render();

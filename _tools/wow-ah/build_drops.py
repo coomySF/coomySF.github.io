@@ -12,7 +12,7 @@
   --cache 跟 build_recipes.py 共用（classicdb.sql.gz、Item.csv、ItemSparse_zhTW.csv 已下載過就不重抓）
 
 輸出：
-  places {代號: [中文名, 類型]}   "m地圖" = 副本（類型 = 人數），"z地區" = 野外地區、"a區域" = 釣魚區域（類型 0）
+  places {代號: [中文名, 類型]}   "m地圖" = 副本（類型 = 人數），"z地區" = 野外地區、"a區域" = 釣魚區域（類型 0，第 3 欄是 60 版的區域釣魚等級）
   mobs {怪物: [英文名, 階級, 最低等級, 最高等級, 地點代號 or "", 出生數]}   階級 0 普通 1 精英 2 稀有精英 3 首領 4 稀有
   items {物品: {來源: 資料}}，有哪種來源才有哪個 key：
     m  打怪 [[怪物, 掉率‰], ...]   裝備照掉率排；材料照「掉率 × 隻數」排（好刷的在前）
@@ -297,12 +297,26 @@ def main():
             v["g"] = sorted(merged.values(), key=lambda x: -x[1] * x[2])[:4]
 
     # ---- 釣魚（掉落表的 key 是區域 id）----
-    area = {r["ID"]: r["AreaName_lang"] for r in db2(a.cache, B, "AreaTable", "zhTW")}
+    area_rows = {r["ID"]: r for r in db2(a.cache, B, "AreaTable", "zhTW")}
+    area = {k: r["AreaName_lang"] for k, r in area_rows.items()}
+    # 區域釣魚等級：技能 ≥ 這個數字釣得到（常脫鉤），高 95 點以上不脫鉤；子區域沒有就看上一層
+    fish_lv = {r[0]: int(r[1]) for r in sql_rows(dump, "skill_fishing_base_level")}
+
+    def fishing_level(aid):
+        k = str(aid)
+        for _ in range(4):
+            if k in fish_lv:
+                return fish_lv[k]
+            k = (area_rows.get(k) or {}).get("ParentAreaID", "0")
+            if k in ("", "0"):
+                return None
+        return None
+
     for aid, rows in table("fishing_loot_template").items():
         for it, p in expand(rows).items():
             if it in want and p >= 0.005 and area.get(str(aid)):
                 key = "a" + str(aid)
-                places.setdefault(key, [area[str(aid)], 0])
+                places.setdefault(key, [area[str(aid)], 0, fishing_level(aid)])
                 items[it].setdefault("f", []).append([key, max(1, round(p * 1000))])
     for v in items.values():
         if "f" in v:

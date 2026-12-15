@@ -29,14 +29,15 @@ WAGO = "https://wago.tools/db2/{t}/csv?build={b}{loc}"
 CMANGOS = "https://github.com/cmangos/classic-db/raw/master/Full_DB/ClassicDB_1_12_1_z2815.sql.gz"
 
 CRAFT = {164: "鍛造", 165: "製皮", 171: "鍊金術", 197: "裁縫", 202: "工程學", 333: "附魔", 185: "烹飪", 129: "急救"}
-GATHER = {182: "草藥學", 186: "採礦", 393: "剝皮"}
+GATHER = {182: "草藥學", 186: "採礦", 393: "剝皮", 356: "釣魚"}
 # 採集品：物品分類 7（商品）的子類 9 草藥、7 金屬與石頭、6 皮革
 GATHER_SUB = {182: {"9"}, 186: {"7"}, 393: {"6"}}
 RANK_SKILL = [50, 125, 200]           # 熟手、專家、大師分別要 50／125／200 才能學
 DEFAULT_FEES = [10, 500, 5000, 50000]
 SOD_MIN, FOREVER_MIN = 1_200_000, 1_240_000   # 新法術 id 區段：121–123 萬是 SoD，124 萬起是永恆
 EN_PROF = {"Blacksmithing": 164, "Leatherworking": 165, "Alchemy": 171, "Tailoring": 197, "Engineering": 202,
-           "Enchanting": 333, "Cooking": 185, "First Aid": 129, "Herbalism": 182, "Mining": 186, "Skinning": 393}
+           "Enchanting": 333, "Cooking": 185, "First Aid": 129, "Herbalism": 182, "Mining": 186, "Skinning": 393,
+           "Fishing": 356}
 
 
 def fetch(url, path):
@@ -232,6 +233,20 @@ def main():
                and (int(i) in from_src[skill] or (int(i) >= 200000 and int(i) not in crafted))]
         gather[skill] = sorted(set(ids))
         used.update(gather[skill])
+    # 釣魚：釣魚掉落表裡的魚。排除製作配方的產物（藥水）、任務物品（分類 12）、其他採集專業的原料（煤）；
+    # 只留商品（分類 7）與食物（分類 0 子類 5），灰色垃圾不列。機率門檻在網頁端用掉落檔的釣魚區域（0.5% 以上才記）
+    other = {i for k in GATHER_SUB for i in gather[k]}
+    fish = []
+    for i in loot_items("fishing_loot_template"):
+        c, s = icls.get(str(i)), sparse.get(str(i))
+        if not c or not s or not s["Display_lang"] or s["Display_lang"].startswith("Deprecated"):
+            continue
+        if i in crafted or i in other or int(s["OverallQualityID"] or 0) < 1:
+            continue
+        if c[0] == "7" or (c[0] == "0" and c[1] == "5"):
+            fish.append(i)
+    gather[356] = sorted(set(fish))
+    used.update(gather[356])
 
     items = {}
     for i in sorted(used):
