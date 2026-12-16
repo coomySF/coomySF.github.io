@@ -22,6 +22,7 @@ import collections
 import email.utils
 import json
 import math
+import statistics
 import os
 import sys
 import time
@@ -78,7 +79,9 @@ INDEX_CATS = [
 ]
 INDEX_KEEP_MS = 30 * DAY
 INDEX_MIN_SOLD = 5        # 7 天內至少推算成交這麼多件才放進籃子，避免冷門貨亂跳
-INDEX_CLIP = (0.5, 2.0)   # 單一商品一小時的漲跌幅上限，擋掉惡意掛價
+INDEX_CLIP = (0.5, 2.0)   # 單一商品一天的漲跌幅上限，擋掉惡意掛價
+INDEX_MIN_HOURS = 3       # 一天至少這麼多小時有價格，才算得出這天的日價格
+INDEX_VER = 2             # 2：日價格（每小時最低價的中位數）一天比一次；舊版逐小時鏈式會一直偏跌，讀到舊版就整條重算
 INDEX_MAX_SHARE = 0.2     # 單一商品最多佔類別權重 20%，指數才代表整個類別
 
 # 剩餘時間區間的下限（小時）：間隔超過下限就「可能已過期」
@@ -292,101 +295,258 @@ def heat_idx(ms):
 
 # ---------- 類別物價指數 ----------
 
-def update_index(hdir, hist, meta, cur_t):
-    """鏈式指數：每一小時跟上一小時比，用成交金額加權的幾何平均，接在前一個值後面。
-
-    權重＝商品 7 天平均價 × (7 天推算成交量 + 1)，每小時重算；籃子只放 7 天內有一定成交的商品。
-    第一次執行時用手上的 7 天明細往回補。
-    """
-    path = os.path.join(hdir, "index.json")
-    idx = read_json(path) or {"base": None, "t": [], "v": {}, "d": {}}
-    idx["cats"] = [[c[0], c[1], c[2], c[3]] + ([c[4]] if len(c) > 4 else []) for c in INDEX_CATS]   # 新增類別時舊檔也跟著更新；指定籃子附物品 id
-    keys = [c[0] for c in INDEX_CATS] + ["all"]
-    new_keys = [k for k in keys if k not in idx["v"]]
+def index_baskets(meta):
+    """類別對照：(篩選類別, 子類) → 類別代號；指定籃子：物品 id → [類別代號]"""
     cat_of, picked = {}, collections.defaultdict(list)
     for c in INDEX_CATS:
         for sub in c[3]:
             cat_of[(c[2], sub)] = c[0]
         for i in (c[4] if len(c) > 4 else []):
             picked[str(i)].append(c[0])
-    # 籃子：(類別, 商品) 一筆；同一個商品可以在分類籃子和指定籃子各出現一次，「整體」只算分類那筆
-    basket = []
+    return cat_of, picked
+
+
+def index_cats_of(iid, meta, cat_of, picked):
+    """這個商品屬於哪些籃子；第一個是分類籃子時它才算進「整體」"""
+    m = meta.get(iid)
+    own = [cat_of[(m[2], m[3])]] if m and (m[2], m[3]) in cat_of else []
+    return own + picked.get(iid, []), bool(own) and own[0] not in picked.get(iid, [])
+
+
+def index_weigh(entries):
+    """entries: [(cat, iid, 原始權重, in_all)] → 反覆截到每件實際佔同一籃子不超過 20%：
+    沒被截的保留原權重，被截的定在「截完總和」的 20%；籃子不到 5 件（沒辦法都 ≤ 20%）時每件都用籃子內原始權重的中位數。
+    權重維持成交金額的大小，「整體」直接沿用，成交大的類別比重大，上萬金的單一新物品也拉不動。"""
+    by_cat = collections.defaultdict(list)
+    for n, (cat, _, w, _) in enumerate(entries):
+        by_cat[cat].append(n)
+    ws = [e[2] for e in entries]
+    for cat, ns in by_cat.items():
+        if len(ns) * INDEX_MAX_SHARE < 1:
+            mid = statistics.median(ws[n] for n in ns)
+            for n in ns:
+                ws[n] = mid
+            continue
+        capped = set()
+        while True:
+            free = [n for n in ns if n not in capped]
+            total = sum(ws[n] for n in free) / (1 - INDEX_MAX_SHARE * len(capped))   # 截完總和
+            over = [n for n in free if ws[n] > INDEX_MAX_SHARE * total * (1 + 1e-12)]
+            if not over:
+                break
+            capped.update(over)
+        for n in capped:
+            ws[n] = INDEX_MAX_SHARE * total
+    return [(cat, iid, ws[n], in_all) for n, (cat, iid, _, in_all) in enumerate(entries)]
+
+
+def index_step(basket, p0, p1, keys):
+    """一天的漲跌倍數：各商品 今天日價格 ÷ 前一天日價格（夾 0.5–2 倍）的加權幾何平均"""
+    acc = {k: [0.0, 0.0] for k in keys}
+    for cat, iid, w, in_all in basket:
+        a0, a1 = p0.get(iid), p1.get(iid)
+        if not a0 or not a1:
+            continue
+        r = math.log(min(INDEX_CLIP[1], max(INDEX_CLIP[0], a1 / a0)))
+        for k in ((cat, "all") if in_all else (cat,)):
+            if k in acc:
+                acc[k][0] += w * r
+                acc[k][1] += w
+    return {k: (math.exp(n / d) if d else 1.0) for k, (n, d) in acc.items()}
+
+
+def hist_day_prices(hist, upto=None):
+    """每小時明細 → {台北日: {物品: 當天（到 upto 為止）每小時最低價的中位數}}；少於 3 小時有價格的不算"""
+    T = hist["t"]
+    days = collections.defaultdict(list)
+    for j, t in enumerate(T):
+        if upto is None or t <= upto:
+            days[tpe_day(t)].append(j)
+    out = {}
+    for d, js in days.items():
+        px = {}
+        for iid, cols in hist["items"].items():
+            xs = [cols[0][j] for j in js if cols[0][j]]
+            if len(xs) >= INDEX_MIN_HOURS:
+                px[iid] = statistics.median(xs)
+        out[d] = px
+    return out
+
+
+def hist_basket(hist, meta):
+    """現在的籃子：7 天推算成交 ≥ 5 件、7 天內有價格；權重＝7 天每小時最低價中位數 ×（成交 + 1）"""
+    cat_of, picked = index_baskets(meta)
+    entries = []
     for iid, cols in hist["items"].items():
-        m = meta.get(iid)
-        cats = ([cat_of[(m[2], m[3])]] if m and (m[2], m[3]) in cat_of else []) + picked.get(iid, [])
+        cats, in_all = index_cats_of(iid, meta, cat_of, picked)
         if not cats:
             continue
         asks = [a for a in cols[0] if a]
         sold = sum(x for x in cols[3] if x)
         if asks and sold >= INDEX_MIN_SOLD:
-            w = (sum(asks) / len(asks)) * (sold + 1)
+            w = statistics.median(asks) * (sold + 1)
             for k, cat in enumerate(cats):
-                basket.append((cat, cols[0], w, k == 0 and cat not in picked.get(iid, [])))
-    tot = collections.Counter()
-    for cat, _, w, _ in basket:
-        tot[cat] += w
-    basket = [(cat, a, min(w, tot[cat] * INDEX_MAX_SHARE), in_all) for cat, a, w, in_all in basket]
-    # 新類別：用手上的每小時明細把已經有的時間點補算回去（明細沒涵蓋的早期時間點記 100）
-    if new_keys and idx["t"]:
-        pos = {t: j for j, t in enumerate(hist["t"])}
-        for k in new_keys:
-            series, prev_j = [], None
-            for t in idx["t"]:
-                j = pos.get(t)
-                v = series[-1] if series else 100.0
-                if j is not None and prev_j is not None:
-                    num = den = 0.0
-                    for cat, asks, w, in_all in basket:
-                        if cat != k and not (k == "all" and in_all):
-                            continue
-                        a0, a1 = asks[prev_j], asks[j]
-                        if a0 and a1:
-                            num += w * math.log(min(INDEX_CLIP[1], max(INDEX_CLIP[0], a1 / a0)))
-                            den += w
-                    v = round(v * (math.exp(num / den) if den else 1.0), 2)
-                series.append(v)
-                if j is not None:
-                    prev_j = j
-            idx["v"][k] = series
+                entries.append((cat, iid, w, k == 0 and in_all))
+    return index_weigh(entries)
+
+
+def rebuild_index(hdir, hist, meta, keys, idx):
+    """整條重算 keys 這幾個指數（舊版算法、或新增的類別）：
+    明細涵蓋的日子用每小時最低價的中位數、現在的籃子；更早的日子用日 K 的（最高＋最低＋收盤）÷ 3，
+    籃子與權重也用日 K：那天之前 7 天（含當天）成交合計 ≥ 5 件，權重＝這 7 天日價格中位數 ×（成交 + 1）。"""
     T = hist["t"]
-    last_t = idx["t"][-1] if idx["t"] else None
-    if last_t is None and T:
-        idx["base"] = T[0]
-        idx["t"] = [T[0]]
-        for k in keys:
-            idx["v"][k] = [100.0]
-        last_t = T[0]
-    for j in range(1, len(T)):
-        if T[j] <= last_t:
-            continue
-        acc = {k: [0.0, 0.0] for k in keys}
-        for cat, asks, w, in_all in basket:
-            a0, a1 = asks[j - 1], asks[j]
-            if not a0 or not a1:
+    kd = {}
+    for s in range(SHARDS):
+        sh = read_json(os.path.join(hdir, "d", f"{s}.json"))
+        if sh:
+            for iid, rows in sh["items"].items():
+                kd[iid] = {r[0]: r for r in rows}
+    hp = hist_day_prices(hist)
+    full_from = tpe_day(T[0]) + DAY if T else None          # 明細第一天多半不完整，從第二天起才用明細
+    hb = hist_basket(hist, meta)
+    cat_of, picked = index_baskets(meta)
+    k_days = {d for rows in kd.values() for d in rows}
+    days = sorted(k_days | {d for d in hp if full_from and d >= full_from})
+    if not days:
+        return
+    def kprice(r):
+        return (r[2] + r[3] + r[4]) / 3 if r and r[2] and r[3] and r[4] else None
+    def prices(d):
+        if full_from and d >= full_from and d in hp:
+            return hp[d]
+        return {iid: p for iid, rows in kd.items() if (p := kprice(rows.get(d)))}
+    kb_cache = {}
+    def kbasket(d):
+        if d not in kb_cache:
+            kb_cache[d] = kbasket_(d)
+        return kb_cache[d]
+    def kbasket_(d):
+        win = [d - i * DAY for i in range(7)]
+        entries = []
+        for iid, rows in kd.items():
+            cats, in_all = index_cats_of(iid, meta, cat_of, picked)
+            if not cats:
                 continue
-            r = math.log(min(INDEX_CLIP[1], max(INDEX_CLIP[0], a1 / a0)))
-            for k in ((cat, "all") if in_all else (cat,)):
-                acc[k][0] += w * r
-                acc[k][1] += w
-        idx["t"].append(T[j])
+            rs = [rows[x] for x in win if x in rows]
+            sold = sum(r[5] or 0 for r in rs)
+            ps = [p for r in rs if (p := kprice(r))]
+            if ps and sold >= INDEX_MIN_SOLD:
+                w = statistics.median(ps) * (sold + 1)
+                for k, cat in enumerate(cats):
+                    entries.append((cat, iid, w, k == 0 and in_all))
+        return index_weigh(entries)
+    closes = {k: {days[0]: 100.0} for k in keys}
+    px = {d: prices(d) for d in days}
+    for i in range(1, len(days)):
+        d0, d1 = days[i - 1], days[i]
+        if full_from and d0 >= full_from:
+            step = index_step(hb if d1 not in k_days else kbasket(d1), px[d0], px[d1], keys)
+        else:   # 兩天都用日 K 比，不拿日 K 的價格跟每小時中位數比（兩種量法高低不同）
+            k0 = {iid: p for iid, rows in kd.items() if (p := kprice(rows.get(d0)))}
+            k1 = {iid: p for iid, rows in kd.items() if (p := kprice(rows.get(d1)))}
+            step = index_step(kbasket(d1), k0, k1, keys)
         for k in keys:
-            prev = idx["v"].setdefault(k, [100.0] * (len(idx["t"]) - 1))[-1]
-            step = math.exp(acc[k][0] / acc[k][1]) if acc[k][1] else 1.0
-            idx["v"][k].append(round(prev * step, 2))
-        last_t = T[j]
+            closes[k][d1] = round(closes[k][d0] * step[k], 2)
+    for k in keys:
+        idx["d"][k] = [[d, closes[k][d]] for d in days]
+    # 每小時值：明細涵蓋的小時＝前一天日收盤 ×（當天到那一小時的中位數 ÷ 前一天日價格）；更早的小時＝那天的日收盤
+    hours = sorted(set(idx.get("t") or []) | set(T))
+    pos = {t: j for j, t in enumerate(T)}
+    old_t = idx.get("t") or []
+    old_v = {k: dict(zip(old_t, idx["v"].get(k, []))) for k in idx.get("v", {})}
+    for k in keys:
+        old_v[k] = {}
+    day_js = collections.defaultdict(list)
+    for j, t in enumerate(T):
+        day_js[tpe_day(t)].append(j)
+    for t in hours:
+        d = tpe_day(t)
+        if t in pos and full_from and d >= full_from and d - DAY in px:
+            js = [j for j in day_js[d] if j <= pos[t]]
+            p1 = {}
+            for iid, cols in hist["items"].items():
+                xs = [cols[0][j] for j in js if cols[0][j]]
+                if len(xs) >= INDEX_MIN_HOURS:
+                    p1[iid] = statistics.median(xs)
+            step = index_step(kbasket(d) if d in k_days else hb, px[d - DAY], p1, keys)
+            for k in keys:
+                old_v[k][t] = round(closes[k][d - DAY] * step[k], 2)
+        else:
+            dd = max((x for x in days if x <= d), default=None)
+            for k in keys:
+                old_v[k][t] = closes[k][dd] if dd is not None else 100.0
+    idx["t"] = hours
+    for k in idx["v"].keys() | set(keys):
+        idx["v"][k] = [old_v.get(k, {}).get(t, 100.0) for t in hours]
+    idx["base"] = days[0]
+
+
+def update_index(hdir, hist, meta, cur_t):
+    """類別物價指數：每件商品的日價格＝當天每小時最低價的中位數，一天跟前一天比一次，
+    用成交金額（近似）加權的幾何平均接在前一天的日收盤上；每小時值＝前一天日收盤 ×（今天到目前的中位數 ÷ 前一天日價格），
+    小時之間不互相累積（最低價是鋸齒狀，逐小時接起來會一直偏跌）。"""
+    path = os.path.join(hdir, "index.json")
+    idx = read_json(path) or {"base": None, "t": [], "v": {}, "d": {}}
+    idx["cats"] = [[c[0], c[1], c[2], c[3]] + ([c[4]] if len(c) > 4 else []) for c in INDEX_CATS]   # 新增類別時舊檔也跟著更新；指定籃子附物品 id
+    keys = [c[0] for c in INDEX_CATS] + ["all"]
+    T = hist["t"]
+    if not T:
+        return
+    if idx.get("m") != INDEX_VER:
+        rebuild_index(hdir, hist, meta, keys, idx)
+        idx["m"] = INDEX_VER
+    else:
+        new_keys = [k for k in keys if k not in idx["v"] or k not in idx["d"]]
+        if new_keys:
+            rebuild_index(hdir, hist, meta, new_keys, idx)
+    basket = hist_basket(hist, meta)
+    hp = hist_day_prices(hist, cur_t)
+    today = tpe_day(cur_t)
+    # 補上還沒有日收盤的日子（例如中間整天沒跑），再算今天
+    for k in keys:
+        d = idx["d"].setdefault(k, [])
+        if not d:
+            d.append([today, 100.0])
+    def before(day):
+        """前一天的日價格；前一天整天沒有快照時，每件商品改用它最近一個有日價格的日子"""
+        if day - DAY in hp:
+            return hp[day - DAY]
+        out = {}
+        for dd in sorted(x for x in hp if x < day):
+            out.update(hp[dd])
+        return out
+    last = min(idx["d"][k][-1][0] for k in keys)
+    day = last + DAY
+    while day < today:
+        # 整天沒有快照的日子：日收盤沿用前一天
+        step = index_step(basket, before(day), hp[day], keys) if day in hp else {k: 1.0 for k in keys}
+        for k in keys:
+            d = idx["d"][k]
+            if d[-1][0] < day:
+                d.append([day, round(d[-1][1] * step[k], 2)])
+        day += DAY
+    step = index_step(basket, before(today), hp.get(today, {}), keys)
+    for k in keys:
+        d = idx["d"][k]
+        prev = next((v for dd, v in reversed(d) if dd < today), 100.0)
+        v = round(prev * step[k], 2)
+        if d[-1][0] == today:
+            d[-1][1] = v
+        elif d[-1][0] < today:
+            d.append([today, v])
+    if not idx["t"] or idx["t"][-1] < cur_t:
+        idx["t"].append(cur_t)
+        for k in keys:
+            idx["v"].setdefault(k, [100.0] * (len(idx["t"]) - 1)).append(idx["d"][k][-1][1])
+    else:
+        for k in keys:
+            idx["v"][k][-1] = idx["d"][k][-1][1]
     # 只留 30 天小時值；日收盤（台北時間）永久留
     cut = next((i for i, t in enumerate(idx["t"]) if t >= cur_t - INDEX_KEEP_MS), 0)
     if cut:
         idx["t"] = idx["t"][cut:]
         for k in keys:
             idx["v"][k] = idx["v"][k][cut:]
-    day = tpe_day(cur_t)
-    for k in keys:
-        d = idx["d"].setdefault(k, [])
-        if d and d[-1][0] == day:
-            d[-1][1] = idx["v"][k][-1]
-        else:
-            d.append([day, idx["v"][k][-1]])
     idx["n"] = {k: sum(1 for b in basket if b[0] == k or (k == "all" and b[3])) for k in keys}
     write_json(path, idx)
 

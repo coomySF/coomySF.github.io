@@ -41,19 +41,77 @@ def pct(x):
     return "—" if x is None else f"{'+' if x > 0 else '−' if x < 0 else '±'}{abs(x) * 100:.1f}%"
 
 
-def house_section(data, key, label, week_start_ms, meta):
-    ix = read(os.path.join(data, key, "index.json"))
-    ov = read(os.path.join(data, key, "overview.json"))
-    if not ix or not ov:
-        return None, None
+def index_rows(ix, week_start_ms, upto_ms=None):
+    """類別指數表：現值＝最新日收盤（upto_ms 之前）；本週＝現值 ÷ 週一之前最後一個日收盤 − 1"""
     rows = []
     for c in ix["cats"] + [["all", "整體"]]:
-        d = ix.get("d", {}).get(c[0]) or []
+        d = [x for x in (ix.get("d", {}).get(c[0]) or []) if upto_ms is None or x[0] <= upto_ms]
         if not d:
             continue
         before = [v for t, v in d if t < week_start_ms]
         start = before[-1] if before else 100.0
         rows.append((c[1], d[-1][1], d[-1][1] / start - 1 if start else None))
+    return rows
+
+
+def index_table(rows, label):
+    cats = "".join(f"<tr><td>{html.escape(n)}</td><td>{v:.1f}</td><td class=\"{'up' if (c or 0) > 0 else 'down' if (c or 0) < 0 else ''}\">{pct(c)}</td></tr>" for n, v, c in rows)
+    big = max((r for r in rows if r[0] != "整體" and r[2] is not None), key=lambda r: abs(r[2]), default=None)
+    headline = f"{label}本週變化最大的是「{big[0]}」{pct(big[2])}" if big else ""
+    return cats, headline
+
+
+def describe(heads):
+    return "；".join(h for h in heads if h)[:150] or "魔獸世界：永恆台服 PvE／PvP 聯盟、部落、黑水灣拍賣場一週物價變化、熱賣商品、可撿可出清單。"
+
+
+IX_MARK = "<!-- index v2 -->"   # 指數改成一天比一次之後產生或重寫過的週報
+
+
+def rewrite_index(data, out, skip):
+    """指數重算後，已發布的週報只重寫類別指數表、標題句與頁面描述；熱賣、可撿、可出是當時的快照，維持原樣。"""
+    ixs = {key: read(os.path.join(data, key, "index.json")) for key, _ in HOUSES}
+    if any(ix and ix.get("m") != 2 for ix in ixs.values()):
+        return   # 指數還沒重算完，下次再寫
+    for f in sorted(os.listdir(out)):
+        m = re.match(r"(\d{4})-w(\d{2})\.html$", f)
+        if not m or f == skip:
+            continue
+        path = os.path.join(out, f)
+        doc = open(path, encoding="utf-8").read()
+        if IX_MARK in doc:
+            continue
+        mon = datetime.fromisocalendar(int(m[1]), int(m[2]), 1).replace(tzinfo=TPE)
+        a = re.search(r"資料截至 (\d{2})/(\d{2})", doc)
+        asof = mon.replace(month=int(a[1]), day=int(a[2])) if a else mon + timedelta(days=6)
+        if asof < mon - timedelta(days=7):
+            asof = asof.replace(year=asof.year + 1)
+        upto = int(asof.timestamp() * 1000)
+        heads = []
+        for key, label in HOUSES:
+            ix = ixs.get(key)
+            sm = re.search(rf'<section id="{key}">.*?</section>', doc, re.S)
+            if not ix or not sm:
+                continue
+            cats, headline = index_table(index_rows(ix, int(mon.timestamp() * 1000), upto), label)
+            sec = re.sub(r'<p class="lead">.*?</p>', lambda _: f'<p class="lead">{html.escape(headline)}。</p>', sm[0], count=1, flags=re.S)
+            sec = re.sub(r"(<table><thead>.*?</thead><tbody>).*?(</tbody></table>)", lambda x: x[1] + cats + x[2], sec, count=1, flags=re.S)
+            doc = doc.replace(sm[0], sec)
+            heads.append(headline)
+        desc = html.escape(describe(heads))
+        doc = re.sub(r'(<meta name="description" content=")[^"]*', lambda x: x[1] + desc, doc, count=1)
+        doc = re.sub(r'(<meta property="og:description" content=")[^"]*', lambda x: x[1] + desc, doc, count=1)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(doc.rstrip("\n") + "\n" + IX_MARK + "\n")
+        print(f"weekly: index rewritten {f}")
+
+
+def house_section(data, key, label, week_start_ms, meta):
+    ix = read(os.path.join(data, key, "index.json"))
+    ov = read(os.path.join(data, key, "overview.json"))
+    if not ix or not ov:
+        return None, None
+    rows = index_rows(ix, week_start_ms)
     f = {n: i for i, n in enumerate(ov["f"])}
     items = []
     for it in ov["items"]:
@@ -69,9 +127,7 @@ def house_section(data, key, label, week_start_ms, meta):
     dear = sorted(liquid, key=lambda x: -x[2] / x[3])[:5]
     link = lambda i, n: f'<a href="{SITE}?h={key}#/item/{i}">{html.escape(n)}</a>'
     li = lambda xs: "".join(f"<li>{link(i, n)}<span>現價 {gold(a)}・7 日均 {gold(v)}・{pct(a / v - 1)}</span></li>" for i, n, a, v, _ in xs)
-    cats = "".join(f"<tr><td>{html.escape(n)}</td><td>{v:.1f}</td><td class=\"{'up' if (c or 0) > 0 else 'down' if (c or 0) < 0 else ''}\">{pct(c)}</td></tr>" for n, v, c in rows)
-    big = max((r for r in rows if r[0] != "整體" and r[2] is not None), key=lambda r: abs(r[2]), default=None)
-    headline = f"{label}本週變化最大的是「{big[0]}」{pct(big[2])}" if big else ""
+    cats, headline = index_table(rows, label)
     sec = f"""<section id="{key}"><h2>{label}</h2>
 <p class="lead">{html.escape(headline)}。</p>
 <table><thead><tr><th>類別指數</th><th>現值</th><th>本週</th></tr></thead><tbody>{cats}</tbody></table>
@@ -84,7 +140,7 @@ def house_section(data, key, label, week_start_ms, meta):
 
 def page(year, week, mon, sun, sections, heads, asof, tpl_note):
     title = f"魔獸世界：永恆 台服拍賣場週報｜{year} 第 {week} 週（{mon:%m/%d}–{sun:%m/%d}）"
-    desc = "；".join(h for h in heads if h)[:150] or "魔獸世界：永恆台服 PvE／PvP 聯盟、部落、黑水灣拍賣場一週物價變化、熱賣商品、可撿可出清單。"
+    desc = describe(heads)
     nav = " ".join(f'<a href="#{k}">{l}</a>' for k, l in HOUSES)
     return f"""---
 layout: null
@@ -148,6 +204,7 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     path = os.path.join(a.out, f"{year}-w{week:02d}.html")
     stamp = f"<!-- generated {now:%Y-%m-%d} -->"
+    rewrite_index(a.data, a.out, os.path.basename(path))
     if not a.force and os.path.exists(path) and stamp in open(path, encoding="utf-8").read():
         print("weekly: already updated today")
         return
@@ -163,7 +220,7 @@ def main():
         return
     note = "本週還沒結束，數字是到目前為止" if now < sun.replace(hour=23, minute=59) else "整週"
     with open(path, "w", encoding="utf-8") as f:
-        f.write(page(year, week, mon, sun, secs, heads, now, note) + stamp + "\n")
+        f.write(page(year, week, mon, sun, secs, heads, now, note) + stamp + "\n" + (IX_MARK + "\n" if all((read(os.path.join(a.data, k, "index.json")) or {}).get("m") == 2 for k, _ in HOUSES) else ""))
     with open(os.path.join(a.out, "index.html"), "w", encoding="utf-8") as f:
         f.write(index_page(a.out))
     print(f"weekly: wrote {path}")

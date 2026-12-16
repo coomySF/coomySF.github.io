@@ -1238,7 +1238,7 @@ function tableView(el, head, rows) {
 }
 
 /* ---------------- 物價指數 ---------------- */
-// 收集器算好的類別指數：開始收集那一小時 = 100，每小時用成交金額加權、鏈式接上去
+// 收集器算好的類別指數：開始收集那一天 = 100，每天用當天最低價的中位數跟前一天比、成交金額加權
 let IDX = null;
 async function loadIndex() {
   try { IDX = await getJSON(`${HOUSE}/index.json`); } catch (e) { IDX = null; }
@@ -1270,7 +1270,7 @@ function renderIndex() {
     ${rows.map((r) => `<button class="idx-row" data-k="${r.key}" title="${esc(r.name)}：籃子裡 ${r.n} 種商品，點一下看清單">
       <span class="idx-n">${esc(r.name)}</span><span class="idx-s">${idxSpark(r.v, col(r.chg))}</span>
       <span class="idx-v num">${r.val.toFixed(1)}</span><span class="idx-c num" style="color:${col(r.chg)}">${idxPct(r.chg)}</span></button>`).join("")}
-    <p class="idx-note">100＝${HINFO.since.slice(5)} 開始收集時的價格（${HLABEL}拍賣場）。每小時看籃子裡每樣商品的最低價漲跌，用成交金額加權平均（單一商品最多佔 20%）。紅＝漲、綠＝跌。</p>`;
+    <p class="idx-note">100＝${HINFO.since.slice(5)} 開始收集時的價格（${HLABEL}拍賣場）。每天看籃子裡每樣商品當天最低價的中位數跟前一天比的漲跌，用成交金額加權平均（單一商品最多佔 20%，籃子不到 5 件時每件一樣重）。紅＝漲、綠＝跌。</p>`;
   card.querySelectorAll(".idx-row").forEach((b) => b.onclick = () => {
     const r = rows.find((x) => x.key === b.dataset.k);
     state.pick = r.ids ? { name: r.name, ids: new Set(r.ids) } : null;   // 指定商品的籃子（例如 PvP 戰場消耗品）
