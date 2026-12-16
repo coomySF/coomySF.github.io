@@ -205,7 +205,7 @@ def main():
     path = os.path.join(a.out, f"{year}-w{week:02d}.html")
     stamp = f"<!-- generated {now:%Y-%m-%d} -->"
     rewrite_index(a.data, a.out, os.path.basename(path))
-    if not a.force and os.path.exists(path) and stamp in open(path, encoding="utf-8").read():
+    if not a.force and os.path.exists(path) and stamp in (doc := open(path, encoding="utf-8").read()) and IX_MARK in doc:   # 還沒用新指數寫過的本週週報，今天再寫一次
         print("weekly: already updated today")
         return
     meta = read(os.path.join(a.data, "meta", "items.json"), {})
